@@ -28,6 +28,15 @@ function advanceTimers(t){
  }
  now=t;
 }
+const offlineCase=process.argv.find(a=>a.startsWith('--offline-'))?.slice(10);
+if(offlineCase){
+ const listeners={};const worker={state:offlineCase==='failed'?'redundant':offlineCase==='timeout'?'installing':'activated',addEventListener(){}};
+ const sw={controller:offlineCase==='timeout'||offlineCase==='failed'?null:worker,addEventListener:(n,f)=>listeners[n]=f,register:async()=>({scope:'https://example.test/game/',active:worker.state==='activated'?worker:null,installing:worker.state==='activated'?null:worker,addEventListener(){}})};
+ globalThis.window.isSecureContext=true;
+ globalThis.caches={has:async()=>true,open:async()=>({match:async url=>offlineCase==='icons'&&url.endsWith('.png')?undefined:{ok:true}})};
+ globalThis.window.caches=globalThis.caches;
+ Object.defineProperty(globalThis,'navigator',{value:{serviceWorker:sw},configurable:true});
+}
 const savedErrors=process.argv.includes('--saved-errors');
 const legacy=process.argv.includes('--legacy')||process.argv.includes('--restart')||savedErrors;
 const mode=legacy?'expert':'normal',level=legacy?2:1;
@@ -38,6 +47,14 @@ if(legacy){
  globalThis.confirm=()=>true;
 }
 await import('./app.mjs');
+if(offlineCase){
+ for(let i=0;i<20;i++)await Promise.resolve();
+ if(offlineCase==='timeout'){advanceTimers(now+12001);assert.match(nodes.offline.textContent,/not ready/)}
+ else if(offlineCase==='failed')assert.match(nodes.offline.textContent,/installation failed/);
+ else if(offlineCase==='icons')assert.match(nodes.offline.textContent,/ready.*icons missing/);
+ else assert.equal(nodes.offline.textContent,'Offline cache: ready.');
+ assert.equal(timers.size,0);console.log('PASS: offline status '+offlineCase+': '+nodes.offline.textContent);process.exit(0);
+}
 const initial=b.remaining;
 assert.equal(nodes.remaining.textContent,initial);
 assert.equal(nodes.errors.textContent,savedErrors?7:0);
@@ -75,6 +92,23 @@ if(legacy){
  process.exit(0);
 }
 const blocked=b.arrows.find(a=>!b.canRemove(a.id));
+if(process.argv.includes('--hit-zones')){
+ nodes.settings.click();nodes.animate.onchange({target:{checked:false}});nodes.done.click();
+ function pt(cell,dx,dy){
+  const [x,y]=cell;return {pointerId:1,clientX:ox+(x+.5+dx)*sc,clientY:oy+(y+.5+dy)*sc,target:nodes.surface,button:0,pointerType:'touch'};
+ }
+ function click(e){nodes.surface.events.pointerdown(e);nodes.surface.events.pointerup(e)}
+ for(const [dx,dy] of [[-.48,-.48],[-.48,.48],[.48,-.48],[.48,.48]]){
+  click(pt(blocked.path[0],dx,dy));assert.equal(nodes.remaining.textContent,initial);
+ }
+ assert.equal(nodes.errors.textContent,4);
+ const arrow=b.arrows[b.hint()];
+ click(pt(arrow.path[0],.48,.48));assert(b.remove(arrow.id));assert.equal(nodes.remaining.textContent,initial-1);
+ click(pt(arrow.path[0],.48,.48));assert.equal(nodes.errors.textContent,4);assert.equal(nodes.remaining.textContent,initial-1);
+ click(pt([-1,0],.48,.48));assert.equal(nodes.remaining.textContent,initial-1);
+ assert.equal(frames.size,0);assert.equal(timers.size,0);
+ console.log('PASS: all four cell corners select correct arrow, cleared cells and outside board ignored.');process.exit(0);
+}
 const e=pointer(blocked.id),free=pointer(b.hint());
 for(const p of [e,free]){
  nodes.surface.events.pointerdown(p);advanceTimers(now+399);

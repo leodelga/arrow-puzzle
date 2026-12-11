@@ -198,13 +198,11 @@ function zoomAt(factor,x=view.w/2,y=view.h/2){
  view.zoom=newZoom;geometry();view.panX+=x-(view.offsetX+gx*view.scale);view.panY+=y-(view.offsetY+gy*view.scale);geometry();requestPaint();
 }
 function hit(x,y){
- const gx=(x-view.offsetX)/view.scale-.5,gy=(y-view.offsetY)/view.scale-.5;
- let best=-1,dist=Math.min(.6,Math.max(.32,12/view.scale));
- for(const a of board.arrows){if(board.removed.has(a.id))continue;for(let i=1;i<a.path.length;i++){
-  const [ax,ay]=a.path[i-1],[bx,by]=a.path[i],dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,(gx-ax)*dx+(gy-ay)*dy)),d=Math.hypot(gx-(ax+t*dx),gy-(ay+t*dy));
-  if(d<dist){dist=d;best=a.id}
- }}
- return best;
+ // Every occupied grid cell owns its entire square. Adjacent arrows have
+ // non-overlapping touch regions, including the gaps around their line.
+ const gx=Math.floor((x-view.offsetX)/view.scale),gy=Math.floor((y-view.offsetY)/view.scale);
+ if(gx<0||gy<0||gx>=board.w||gy>=board.h)return -1;
+ return board.cells[gy*board.w+gx]-1;
 }
 const pointers=new Map();let gesture=null;
 const HOLD_MS=400;
@@ -244,7 +242,7 @@ surface.addEventListener('pointermove',e=>{
 });
 function endPointer(e,allowTap){
  if(!pointers.has(e.pointerId))return;const p=local(e);pointers.delete(e.pointerId);cancelHold();
- if(!pointers.size){if(allowTap&&gesture&&!gesture.held&&!gesture.moved&&!(gesture.arrowId>=0&&performance.now()-gesture.started>=HOLD_MS)&&Math.hypot(p.x-gesture.start.x,p.y-gesture.start.y)<9)removeArrow(hit(p.x,p.y));gesture=null}
+ if(!pointers.size){if(allowTap&&gesture&&!gesture.held&&!gesture.moved&&!(gesture.arrowId>=0&&performance.now()-gesture.started>=HOLD_MS)&&Math.hypot(p.x-gesture.start.x,p.y-gesture.start.y)<9)removeArrow(gesture.arrowId);gesture=null}
  else if(pointers.size===1){const last=[...pointers.values()][0];gesture={start:last,last,moved:true}}
 }
 surface.addEventListener('pointerup',e=>endPointer(e,true));surface.addEventListener('pointercancel',e=>endPointer(e,false));surface.addEventListener('lostpointercapture',e=>endPointer(e,false));
@@ -270,9 +268,49 @@ $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.siz
 document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelGesture();finishMotion(false);if(paintRAF)cancelAnimationFrame(paintRAF);paintRAF=0}else{resize();drawBoard();if(!board.remaining)showWin()}});
 new ResizeObserver(resize).observe(surface);
 load();resize();
-if('serviceWorker' in navigator&&window.isSecureContext){
- let reloaded=false;
- const hadController=!!navigator.serviceWorker.controller;
- navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController&&!reloaded){reloaded=true;location.reload()}});
- navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>$('offline').textContent='Offline cache: ready.').catch(()=>$('offline').textContent='Offline cache: unavailable. Try HTTPS.');
-}else $('offline').textContent='Offline cache: requires HTTPS or localhost.';
+async function setupOffline(){
+ const status=$('offline');
+ if(!('serviceWorker' in navigator)||!window.isSecureContext||!('caches' in window)){
+  status.textContent='Offline cache: unavailable (HTTPS or localhost required).';return;
+ }
+ const sw=navigator.serviceWorker,cacheName='outward-shell-v1.4';
+ const required=['index.html','style.css','app.mjs','engine.mjs','manifest.webmanifest'];
+ const optional=['icon-192.png','icon-512.png'];
+ let reg,finished=false,reloaded=false;const watched=new WeakSet();
+ const finish=message=>{if(finished)return;finished=true;clearTimeout(deadline);status.textContent=message};
+ const deadline=setTimeout(()=>finish('Offline cache: not ready. Reload online and check that all app files are uploaded.'),12000);
+ const verify=async()=>{
+  if(finished||!reg?.active||!sw.controller)return;
+  try{
+   if(!(await caches.has(cacheName)))return;
+   const cache=await caches.open(cacheName);
+   const present=async files=>Promise.all(files.map(f=>cache.match(new URL(f,reg.scope).href)));
+   if(!(await present(required)).every(Boolean))return;
+   const icons=(await present(optional)).every(Boolean);
+   finish(icons?'Offline cache: ready.':'Offline cache: ready (app icons missing; upload both PNG files).');
+  }catch{finish('Offline cache: storage unavailable. Check browser settings.')}
+ };
+ const watch=worker=>{
+  if(!worker||watched.has(worker))return;watched.add(worker);
+  const changed=()=>{
+   if(worker.state==='redundant'&&!finished){
+    finish('Offline cache: installation failed. Check that all app files are uploaded.');
+   }else if(worker.state==='activated')verify();
+  };
+  worker.addEventListener('statechange',changed);changed();
+ };
+ const hadController=!!sw.controller;
+ sw.addEventListener('controllerchange',()=>{
+  if(hadController&&!reloaded){reloaded=true;location.reload()}
+  else verify();
+ });
+ try{
+  reg=await sw.register('./sw.js',{updateViaCache:'none'});
+  reg.addEventListener('updatefound',()=>watch(reg.installing));
+  watch(reg.installing);watch(reg.waiting);watch(reg.active);
+  await verify();
+ }catch(err){
+  finish('Offline cache: registration failed. '+(err?.message||'Check HTTPS and sw.js.'));
+ }
+}
+setupOffline();
