@@ -1,4 +1,5 @@
 # Arrow Puzzle
+100% vibe-coded
 Version 1.3 · black only · dependency-free static PWA
 
 ## Changes in 1.3
@@ -6,7 +7,7 @@ Version 1.3 · black only · dependency-free static PWA
 - Errors counter counts blocked arrow taps; saved per level and difficulty. New levels and restarting reset the count. Old saves start at zero because previous versions did not track errors.
 - Zoom out, fit, and zoom in replace Undo in the bottom center; the board can use the freed space.
 - Level cleared dialog displays the error count, with only the Next level button.
-- Press and hold any arrow for 400 ms to preview a dashed directional guide to the edge of the board. Release to dismiss without removing the arrow or counting an error. Dragging or pinching cancels the preview.
+- Press and hold any arrow for 400ms to preview a dashed directional guide to the edge of the board. Release to dismiss without removing the arrow or counting an error. Dragging or pinching cancels the preview.
 - Update all files at the same URL, reopen online, and check Settings for Arrow Puzzle v1.3. Existing saves remain compatible.
 
 ## Changes in 1.2
