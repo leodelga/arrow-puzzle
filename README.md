@@ -1,5 +1,5 @@
 # Arrow Puzzle
-Version 1.3 · AMOLED black only · dependency-free static PWA
+Version 1.3 · black only · dependency-free static PWA
 
 ## Changes in 1.3
 - Renamed to Arrow Puzzle; app title and install manifest use the new name.
